@@ -1,0 +1,6 @@
+.git
+.gitignore
+.dockerignore
+target
+storage-data
+TestProject_Backend_V2.md

@@ -1,0 +1,94 @@
+package com.storage.service.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.io.ByteArrayInputStream;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.data.mongodb.core.MongoTemplate;
+
+import com.storage.service.model.StoredFile;
+import com.storage.service.model.Visibility;
+import com.storage.service.repository.StoredFileRepository;
+
+class StoredFileServiceTest {
+    @TempDir
+    Path storage;
+
+    private StoredFileRepository repository;
+    private StoredFileService service;
+
+    @BeforeEach
+    void setUp() {
+        repository = org.mockito.Mockito.mock(StoredFileRepository.class);
+        service = new StoredFileService(repository, org.mockito.Mockito.mock(MongoTemplate.class), storage.toString());
+    }
+
+    @Test
+    void uploadStoresStreamAndNormalizesTags() throws Exception {
+        when(repository.save(any(StoredFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = service.upload("user-1", "photo.txt", Visibility.PUBLIC, List.of("TAG", "tag", "Notes"),
+                "text/plain", new ByteArrayInputStream("contents".getBytes()));
+
+        org.mockito.ArgumentCaptor<StoredFile> captor = org.mockito.ArgumentCaptor.forClass(StoredFile.class);
+        verify(repository).save(captor.capture());
+        StoredFile saved = captor.getValue();
+        assertEquals(List.of("tag", "notes"), saved.getTags());
+        assertEquals(8, saved.getSize());
+        assertEquals("/api/download/" + saved.getDownloadToken(), result.downloadUrl());
+        org.junit.jupiter.api.Assertions.assertTrue(java.nio.file.Files.exists(storage.resolve(saved.getId() + ".blob")));
+    }
+
+    @Test
+    void rejectsDuplicateNameBeforeReadingAndContentAfterReading() {
+        when(repository.existsByOwnerIdAndFilename("user-1", "same.txt")).thenReturn(true);
+        ApiException duplicateName = assertThrows(ApiException.class,
+                () -> service.upload("user-1", "same.txt", Visibility.PRIVATE, List.of(), null,
+                        new ByteArrayInputStream(new byte[0])));
+        assertEquals(HttpStatus.CONFLICT, duplicateName.getStatus());
+
+        when(repository.existsByOwnerIdAndFilename("user-1", "other.txt")).thenReturn(false);
+        when(repository.existsByOwnerIdAndSha256(org.mockito.Mockito.eq("user-1"), any())).thenReturn(true);
+        ApiException duplicateContent = assertThrows(ApiException.class,
+                () -> service.upload("user-1", "other.txt", Visibility.PRIVATE, List.of(), null,
+                        new ByteArrayInputStream("duplicate".getBytes())));
+        assertEquals(HttpStatus.CONFLICT, duplicateContent.getStatus());
+        verify(repository, never()).save(any(StoredFile.class));
+    }
+
+    @Test
+    void preventsDeletingAnotherUsersFile() {
+        StoredFile file = new StoredFile("file-id", "owner", "file.txt", "text/plain", Visibility.PRIVATE,
+                List.of(), java.time.Instant.now(), 1, "hash", "token");
+        when(repository.findById("file-id")).thenReturn(Optional.of(file));
+
+        ApiException forbidden = assertThrows(ApiException.class, () -> service.delete("intruder", "file-id"));
+
+        assertEquals(HttpStatus.FORBIDDEN, forbidden.getStatus());
+        verify(repository, never()).delete(any(StoredFile.class));
+    }
+
+    @Test
+    void mapsConcurrentUniqueIndexConflictToConflictResponse() {
+        when(repository.save(any(StoredFile.class))).thenThrow(new DuplicateKeyException("duplicate index"));
+
+        ApiException duplicate = assertThrows(ApiException.class,
+                () -> service.upload("user-1", "file.txt", Visibility.PRIVATE, List.of(), "text/plain",
+                        new ByteArrayInputStream("contents".getBytes())));
+
+        assertEquals(HttpStatus.CONFLICT, duplicate.getStatus());
+    }
+}
