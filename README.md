@@ -8,7 +8,7 @@ REST API for uploading, sharing, and managing files. Run it with Docker Compose,
 docker compose up --build
 ```
 
-The API is available at `http://localhost:8080`; MongoDB data and uploaded files persist in Docker volumes. To stop the services, run `docker compose down`.
+The API is available at `http://localhost:8080`; MongoDB data and uploaded files persist in Docker volumes. The API image is approximately 104 MB and its container root filesystem is read-only. Its temporary `/tmp` filesystem is capped at 200 MiB in memory. Docker Desktop's `overlayfs` driver does not enforce a portable per-container disk quota, so this setup prevents writes to the app's root filesystem rather than claiming a 200 MB disk quota. Uploaded files are stored in the separate `file_data` volume, which is intentionally not capped so files larger than 2 GB can be accepted. Docker Compose does not set a capacity quota for that data volume; its maximum size depends on the storage available to Docker. To stop the services, run `docker compose down`.
 
 To run tests locally, use Java 21 and Maven:
 
@@ -93,4 +93,4 @@ With Docker Compose running, run this from Windows CMD:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-2gb-upload.ps1
 ```
 
-The script creates a sparse 2 GiB test file locally, uploads it, prints the HTTP status and JSON response, checks that the API reports exactly `2147483648` bytes, and then removes the generated local file and uploaded test file from the server. It requires Windows with NTFS and `fsutil.exe`. The upload temporarily uses about 4 GiB of Docker storage because the multipart request and the service's staging file coexist during processing.
+The script creates a sparse 2 GiB test file locally, uploads it, prints the HTTP status and JSON response, checks that the API reports exactly `2147483648` bytes, and then removes the generated local file and uploaded test file from the server. It requires Windows with NTFS and `fsutil.exe`. During upload, the multipart request and the service's staging file coexist in the data volume, temporarily requiring about 4 GiB of Docker storage; after the request completes, only the uploaded file remains until the script deletes it.

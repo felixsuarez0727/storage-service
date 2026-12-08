@@ -15,6 +15,7 @@ services:
   api:
     build: .
     restart: unless-stopped
+    read_only: true
     depends_on:
       mongo:
         condition: service_healthy
@@ -25,6 +26,8 @@ services:
       STORAGE_DIRECTORY: /var/lib/storage
     volumes:
       - file_data:/var/lib/storage
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=200m
     mem_limit: 1g
 
 volumes:
