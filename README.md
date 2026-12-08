@@ -82,3 +82,13 @@ After uploading, copy the token from the response's `downloadUrl` field. For exa
 ```cmd
 curl.exe -L "http://localhost:8080/api/download/<DOWNLOAD_TOKEN>" -o .\downloaded-document.txt
 ```
+
+### Verify an upload of at least 2 GB
+
+With Docker Compose running, run this from Windows CMD:
+
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-2gb-upload.ps1
+```
+
+The script creates a sparse 2 GiB test file locally, uploads it, prints the HTTP status and JSON response, checks that the API reports exactly `2147483648` bytes, and then removes the generated local file and uploaded test file from the server. It requires Windows with NTFS and `fsutil.exe`. The upload temporarily uses about 4 GiB of Docker storage because the multipart request and the service's staging file coexist during processing.
