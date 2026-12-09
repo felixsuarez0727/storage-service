@@ -18,6 +18,8 @@ mvn test
 
 The concurrent upload integration tests use Testcontainers to start a real MongoDB instance, so Docker must be running. They are skipped automatically when Docker is unavailable.
 
+GitHub Actions runs `mvn verify` and builds the Docker image on pushes and pull requests targeting `main`. The CI workflow validates the image build but does not publish it to a registry.
+
 ## API
 
 Operations on a user's files require the `X-User-Id` header. The service assumes that an external component validates the user's identity. There are no user or session management endpoints.
