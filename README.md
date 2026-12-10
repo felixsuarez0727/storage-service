@@ -216,7 +216,7 @@ The project includes a script to verify uploads of at least 2 GiB.
 
 With Docker Compose running, execute the command for your platform.
 
-Windows Powershell:
+Windows CMD:
 
 ```cmd
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-2gb-upload.ps1
@@ -245,36 +245,36 @@ During the upload, the multipart request and the service's staging file coexist 
 
 ### 1. What did you find most interesting?
 
-Handling large uploads as streams while calculating SHA-256 checksums, and using MongoDB unique indexes to prevent concurrent duplicate uploads.
+The most satisfying part was seeing several concerns work together without loading an entire file into memory: a stream can be written to disk and hashed at the same time, while MongoDB indexes protect the final metadata write. It was also interesting to turn the two duplicate rules into one clear behavior for both normal and concurrent uploads.
 
 ### 2. What did you find most cumbersome?
 
-The requirements were somewhat confusing, as the 200 MB application disk limit seemed to conflict with the requirement to support uploads larger than 2 GB. I separated uploaded files into a dedicated persistent volume and made the application container's root filesystem read-only, with `/tmp` capped at 200 MiB in memory. This allows large uploads, but Docker Compose does not enforce a strict 200 MB disk quota for the container or the file-data volume.
+The 200 MB application disk limit and the 2 GB upload requirement initially felt contradictory. I had to separate the application container's writable surface from uploaded-file storage: the root filesystem is read-only, `/tmp` is memory-capped, and file data lives in a dedicated Docker volume. Docker Compose cannot enforce a portable 200 MB quota on that volume, so I documented the resulting behavior rather than presenting it as a strict guarantee.
 
 ### 3. What would you do better if you had more time?
 
-Add production-ready authentication and authorization, stronger upload validation (such as validating allowed content types), and pre-download checks to confirm the `downloadUrl` token resolves to an existing, readable file before streaming it. Unknown tokens already return `404 Not Found`. I would also add broader failure-recovery and load tests.
+I would spend less time expanding the API and more time strengthening its boundaries: validate actual ownership through authentication instead of trusting `X-User-Id`, verify conflicting file metadata, and confirm that each download token exists and points to a readable file before starting the stream. I would also test recovery when MongoDB or the local volume fails after a partial operation, and add load tests around large uploads and concurrent downloads to measure behavior rather than only checking that the happy path works.
 
 ### 4. How would you prepare the app for bigger loads and more data?
 
-Move file content to scalable object storage, run stateless API instances behind a load balancer, optimize MongoDB indexes, and use background processing for expensive tasks. Load testing and capacity planning would guide scaling.
+I would keep the API stateless and let each instance read file metadata from MongoDB while serving content from shared object storage. A load balancer could distribute requests, and expensive operations such as virus scanning or checksum reconciliation could move to a queue. MongoDB indexes and pagination would need to be reviewed under realistic data, with load tests deciding which limits or caching rules are actually necessary.
 
 ### 5. How would you monitor application health and usage stats?
 
-Use metrics, dashboards, structured logs, and alerts to track API latency, request and error rates, upload throughput and sizes, storage capacity, and MongoDB health.
+I would monitor what directly affects users: upload success and failure rates, download latency, HTTP 5xx responses, active uploads, and storage growth. Structured logs would include request and file identifiers without exposing file contents, while dashboards and alerts would cover MongoDB health, object-storage availability, API latency, and remaining free capacity.
 
 ### 6. How could "copy file" work with limited storage and independent copies?
 
-Create a new metadata record and random download token that references the same immutable content. Track references and delete the physical content only when no file records use it, so deleting the source does not affect the copy.
+My first instinct would be to avoid copying the bytes at all. A copy could create a new metadata record and a new random download token while both records reference the same immutable content, which is the simplest safe approach for limited storage. I would track references and delete the physical object only when the source and every copy are gone, so removing one name or one record would never break the others.
 
 ### 7. How could persistence for file storage be improved?
 
-Use durable object storage with replication, checksum verification, lifecycle policies, and regular backups. Define recovery objectives and test restore procedures.
+The local Docker volume is convenient for this exercise, but I would not want it to be the final source of truth. The next step would be object storage with replication and lifecycle policies, plus metadata backups for MongoDB. I would also verify checksums after replication and run restore drills, because backups that are never tested do not provide much confidence.
 
 ### 8. How could file versioning be implemented?
 
-Store each version as an immutable object with its checksum and timestamp. Keep version history and a pointer to the current version, enabling users to download or restore previous versions.
+I would treat each version as immutable rather than overwriting the original bytes. Every upload could create a version record containing its content reference, checksum, timestamp, and version number, while the file record points to the latest version. This would make downloads and restores predictable; reference counting could also prevent cleanup of a version that is still reachable.
 
 ### 9. How could resumable uploads be implemented?
 
-Use chunked uploads with a unique upload ID and persisted chunk state. Clients can retry missing chunks; after completion, assemble or finalize the file and verify its checksum. Expire and clean up abandoned uploads.
+I would start an upload session with a unique ID and persist which chunks have arrived. The client could retry only missing or failed chunks, and the server could confirm each chunk's checksum before reporting it as received. Once all chunks pass the final checksum, the upload would be finalized into the normal file record; incomplete sessions would expire so temporary chunks did not remain forever.
