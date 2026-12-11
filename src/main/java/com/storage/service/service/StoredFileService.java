@@ -27,6 +27,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 
 import com.storage.service.api.FilePageResponse;
@@ -61,6 +62,7 @@ public class StoredFileService {
         String owner = requireOwner(ownerId);
         String filename = normalizeFilename(requestedFilename);
         List<String> normalizedTags = normalizeTags(tags);
+        String normalizedContentType = normalizeProvidedContentType(providedContentType);
         if (visibility == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Visibility is required");
         }
@@ -84,8 +86,8 @@ public class StoredFileService {
                 throw duplicateFile();
             }
 
-            String contentType = providedContentType == null || providedContentType.isBlank()
-                    ? tika.detect(temporaryFile) : providedContentType;
+            String contentType = normalizedContentType == null
+                    ? tika.detect(temporaryFile) : normalizedContentType;
             StoredFile storedFile = new StoredFile(fileId, owner, filename, contentType,
                     visibility, normalizedTags, Instant.now(), size, checksum, UUID.randomUUID().toString());
             moveIntoPlace(temporaryFile, destination);
@@ -219,6 +221,17 @@ public class StoredFileService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Tags cannot be blank");
         }
         return tag.trim().toLowerCase(Locale.ROOT);
+    }
+
+    public static String normalizeProvidedContentType(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return null;
+        }
+        try {
+            return MediaType.parseMediaType(contentType.trim()).toString();
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid contentType");
+        }
     }
 
     private static MessageDigest sha256Digest() {

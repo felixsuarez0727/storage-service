@@ -45,7 +45,8 @@ public class FilesController {
             @RequestParam(required = false) java.util.List<String> tags,
             @RequestParam(required = false) String contentType) throws IOException {
         String finalFilename = filename == null ? file.getOriginalFilename() : filename;
-        FileResponse response = service.upload(ownerId, finalFilename, visibility, tags, contentType,
+        String normalizedContentType = StoredFileService.normalizeProvidedContentType(contentType);
+        FileResponse response = service.upload(ownerId, finalFilename, visibility, tags, normalizedContentType,
                 file.getInputStream());
         return ResponseEntity.created(java.net.URI.create(response.downloadUrl())).body(response);
     }
@@ -88,8 +89,14 @@ public class FilesController {
     public ResponseEntity<InputStreamResource> download(@PathVariable String token) throws IOException {
         StoredFile file = service.getForDownload(token);
         InputStreamResource resource = new InputStreamResource(Files.newInputStream(service.storagePath(file)));
+        MediaType responseContentType;
+        try {
+            responseContentType = MediaType.parseMediaType(file.getContentType());
+        } catch (IllegalArgumentException exception) {
+            responseContentType = MediaType.APPLICATION_OCTET_STREAM;
+        }
         return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(file.getContentType()))
+                .contentType(responseContentType)
                 .contentLength(file.getSize())
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(file.getFilename(), StandardCharsets.UTF_8).build().toString())

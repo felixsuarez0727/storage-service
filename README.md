@@ -68,7 +68,7 @@ Run the test suite locally using Java 21 and Maven:
 mvn test
 ```
 
-The concurrent upload integration tests use Testcontainers to start a real MongoDB instance, so Docker must be running. These tests are skipped automatically when Docker is unavailable.
+The concurrent upload integration tests use Testcontainers to start a real MongoDB instance, so Docker must be running.
 
 ### Continuous Integration
 
@@ -105,7 +105,7 @@ The `POST /api/files` endpoint accepts the following multipart fields:
 | `filename` | No | Optional filename override. |
 | `visibility` | No | `PUBLIC` or `PRIVATE`. |
 | `tags` | No | Repeatable tags, up to 5. |
-| `contentType` | No | Optional content type. If omitted, the API detects it from the uploaded file. |
+| `contentType` | No | Optional valid media type. If omitted, the API detects it from the uploaded file. An invalid value returns `400 Bad Request`. |
 
 ### Filtering, Sorting, and Pagination
 
@@ -190,6 +190,7 @@ The test suite covers controller behavior, service logic, duplicate detection, c
 - `listsPublicFilesWithPaging`: Confirms the public-files endpoint returns a paginated response.
 - `requiresUserIdForUserFileList`: Confirms listing a user's files without `X-User-Id` returns `400 Bad Request`.
 - `uploadsFileAndReturnsDownloadLink`: Confirms a multipart upload returns `201 Created` and includes the relative download link.
+- `rejectsInvalidContentType`: Confirms an invalid upload `contentType` returns `400 Bad Request` and is not passed to the service.
 
 ### Service Tests
 
@@ -197,6 +198,7 @@ The test suite covers controller behavior, service logic, duplicate detection, c
 - `rejectsDuplicateNameBeforeReadingAndContentAfterReading`: Confirms duplicate filenames and duplicate content for the same user are rejected with `409 Conflict`.
 - `preventsDeletingAnotherUsersFile`: Confirms a user cannot delete a file owned by someone else.
 - `mapsConcurrentUniqueIndexConflictToConflictResponse`: Confirms a MongoDB duplicate-key error is reported as `409 Conflict`.
+- `rejectsInvalidProvidedContentType`: Confirms an invalid supplied media type is rejected before a file is stored.
 
 ### Concurrent Service Tests
 

@@ -1,6 +1,8 @@
 package com.storage.service.api;
 
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -59,5 +61,18 @@ class FilesControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/download/secret-token"))
                 .andExpect(jsonPath("$.downloadUrl").value("/api/download/secret-token"));
+    }
+
+    @Test
+    void rejectsInvalidContentType() throws Exception {
+        mockMvc.perform(multipart("/api/files")
+                        .file(new MockMultipartFile("file", "note.txt", "text/plain", "test".getBytes()))
+                        .header("X-User-Id", "user-1")
+                        .param("contentType", "garbage"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Invalid contentType"));
+
+        verify(service, never()).upload(anyString(), any(), any(), any(), any(), any(InputStream.class));
     }
 }

@@ -91,4 +91,15 @@ class StoredFileServiceTest {
 
         assertEquals(HttpStatus.CONFLICT, duplicate.getStatus());
     }
+
+    @Test
+    void rejectsInvalidProvidedContentType() {
+        ApiException badRequest = assertThrows(ApiException.class,
+                () -> service.upload("user-1", "file.txt", Visibility.PRIVATE, List.of(), "garbage",
+                        new ByteArrayInputStream("contents".getBytes())));
+
+        assertEquals(HttpStatus.BAD_REQUEST, badRequest.getStatus());
+        assertEquals("Invalid contentType", badRequest.getMessage());
+        verify(repository, never()).save(any(StoredFile.class));
+    }
 }
