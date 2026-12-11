@@ -44,7 +44,7 @@ import com.storage.service.model.StoredFile;
 import com.storage.service.service.StoredFileService;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Testcontainers(disabledWithoutDocker = true)
+@Testcontainers
 class FileUploadConcurrencyIntegrationTest {
     @Container
     static final MongoDBContainer mongo = new MongoDBContainer(DockerImageName.parse("mongo:7.0"));
