@@ -2,11 +2,10 @@ package com.storage.service.api;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 
 import jakarta.validation.Valid;
 
-import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -86,9 +85,13 @@ public class FilesController {
     }
 
     @GetMapping("/download/{token}")
-    public ResponseEntity<InputStreamResource> download(@PathVariable String token) throws IOException {
+    public ResponseEntity<FileSystemResource> download(@PathVariable String token) throws IOException {
         StoredFile file = service.getForDownload(token);
-        InputStreamResource resource = new InputStreamResource(Files.newInputStream(service.storagePath(file)));
+        FileSystemResource resource = new FileSystemResource(service.storagePath(file));
+        if (!resource.exists() || !resource.isReadable()) {
+            throw new com.storage.service.service.ApiException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "File not found");
+        }
         MediaType responseContentType;
         try {
             responseContentType = MediaType.parseMediaType(file.getContentType());

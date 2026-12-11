@@ -135,8 +135,8 @@ public class StoredFileService {
 
     public void delete(String ownerId, String fileId) throws IOException {
         StoredFile file = getOwnedFile(ownerId, fileId);
-        Files.delete(storagePath(file));
         repository.delete(file);
+        Files.deleteIfExists(storagePath(file));
     }
 
     public StoredFile getForDownload(String token) {

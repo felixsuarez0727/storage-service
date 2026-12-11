@@ -82,6 +82,20 @@ class StoredFileServiceTest {
     }
 
     @Test
+    void deletesMetadataBeforeRemovingStoredBlob() throws Exception {
+        StoredFile file = new StoredFile("file-id", "user-1", "file.txt", "text/plain", Visibility.PRIVATE,
+                List.of(), java.time.Instant.now(), 4, "hash", "token");
+        when(repository.findById("file-id")).thenReturn(Optional.of(file));
+        Path blob = storage.resolve("file-id.blob");
+        java.nio.file.Files.writeString(blob, "test");
+
+        service.delete("user-1", "file-id");
+
+        verify(repository).delete(file);
+        org.junit.jupiter.api.Assertions.assertFalse(java.nio.file.Files.exists(blob));
+    }
+
+    @Test
     void mapsConcurrentUniqueIndexConflictToConflictResponse() {
         when(repository.save(any(StoredFile.class))).thenThrow(new DuplicateKeyException("duplicate index"));
 

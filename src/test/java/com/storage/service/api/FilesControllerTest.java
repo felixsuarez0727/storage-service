@@ -133,4 +133,18 @@ class FilesControllerTest {
                 .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("document.txt")))
                 .andExpect(content().string("test"));
     }
+
+    @Test
+    void returnsNotFoundWhenStoredBlobDoesNotExist() throws Exception {
+        StoredFile file = new StoredFile("missing-file", "user-1", "missing.txt", "text/plain",
+                Visibility.PUBLIC, List.of(), java.time.Instant.now(), 4, "hash", "missing-token");
+        Path missingBlob = tempDirectory.resolve("missing-file.blob");
+        when(service.getForDownload("missing-token")).thenReturn(file);
+        when(service.storagePath(file)).thenReturn(missingBlob);
+
+        mockMvc.perform(get("/api/download/missing-token"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("File not found"));
+    }
 }

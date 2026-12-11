@@ -218,12 +218,14 @@ The test suite covers controller behavior, service logic, duplicate detection, c
 - `renamesOwnedFile`: Confirms a file can be renamed through the controller.
 - `deletesOwnedFileAndRejectsForeignFile`: Confirms owned-file deletion returns `204 No Content` and foreign deletion returns `403 Forbidden`.
 - `downloadsFileWithItsOriginalFilename`: Confirms the download response contains the file bytes, media type, and original filename.
+- `returnsNotFoundWhenStoredBlobDoesNotExist`: Confirms a missing physical blob is reported as `404 Not Found`.
 
 ### Service Tests
 
 - `uploadStoresStreamAndNormalizesTags`: Confirms uploaded bytes are stored, file size is recorded, and tags are normalized and deduplicated.
 - `rejectsDuplicateNameBeforeReadingAndContentAfterReading`: Confirms duplicate filenames and duplicate content for the same user are rejected with `409 Conflict`.
 - `preventsDeletingAnotherUsersFile`: Confirms a user cannot delete a file owned by someone else.
+- `deletesMetadataBeforeRemovingStoredBlob`: Confirms metadata is removed before `deleteIfExists` removes the physical blob.
 - `mapsConcurrentUniqueIndexConflictToConflictResponse`: Confirms a MongoDB duplicate-key error is reported as `409 Conflict`.
 - `rejectsInvalidProvidedContentType`: Confirms an invalid supplied media type is rejected before a file is stored.
 - `detectsJsonContentTypeUsingFilename`: Confirms automatic detection uses the original filename to identify JSON content.
