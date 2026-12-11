@@ -6,40 +6,40 @@ REST API for uploading, sharing, and managing files, built with Spring Boot and 
 
 The service separates file metadata from file contents:
 
-- **MongoDB:** Stores file metadata, ownership, visibility, tags, checksums, and download tokens.
-- **Docker volume:** Stores uploaded file contents independently of the application container.
-- **BlobStorage:** Isolates physical file operations behind an interface, with a local filesystem implementation.
-- **Streaming:** Processes file uploads without loading entire files into memory.
-- **Spring Boot:** Configured without an application-level file-size limit.
+-   **MongoDB:** Stores file metadata, ownership, visibility, tags, checksums, and download tokens.
+-   **Docker volume:** Stores uploaded file contents independently of the application container.
+-   **BlobStorage:** Isolates physical file operations behind an interface, with a local filesystem implementation.
+-   **Streaming:** Processes file content without loading the entire file into application memory. Multipart handling and temporary staging may still use disk space.
+-   **Spring Boot:** Configured without an application-level file-size limit.
 
-The application assumes an external component is responsible for user identity validation.
+The application assumes a trusted external component authenticates the user and validates the `X-User-Id` value before forwarding requests. The header is an identity context, not an authentication mechanism by itself.
 
 ## Features
 
-- Multipart file uploads with streaming processing.
-- Persistent metadata and file storage using Docker volumes.
-- Public and private file visibility.
-- Unique download links using random tokens.
-- File listing with filtering, sorting, and pagination.
-- File renaming and deletion.
-- Case-insensitive tag matching and normalization.
-- SHA-256 checksums for duplicate-content detection.
-- MongoDB unique indexes to prevent concurrent duplicate uploads.
-- Integration tests using Testcontainers.
-- Docker image with a read-only root filesystem.
+-   Multipart file uploads with streaming processing.
+-   Persistent metadata and file storage using Docker volumes.
+-   Public and private file visibility.
+-   Unique download links using random tokens.
+-   File listing with filtering, sorting, and pagination.
+-   File renaming and deletion.
+-   Case-insensitive tag matching and normalization.
+-   SHA-256 checksums for duplicate-content detection.
+-   MongoDB unique indexes to prevent concurrent duplicate uploads.
+-   Integration tests using Testcontainers.
+-   Docker image with a read-only root filesystem.
 
 ## Getting Started
 
 ### Prerequisites
 
-- Docker and Docker Compose.
-- Java 21 and Maven (for running tests locally).
+-   Docker and Docker Compose.
+-   Java 21 and Maven (for running tests locally).
 
 ### Run with Docker
 
 From the project root folder, start the API and MongoDB:
 
-```shell
+``` shell
 docker compose up --build
 ```
 
@@ -57,7 +57,7 @@ Uploaded files are stored in a separate `file_data` volume, which is intentional
 
 To stop the services:
 
-```shell
+``` shell
 docker compose down
 ```
 
@@ -65,7 +65,7 @@ docker compose down
 
 Run the test suite locally using Java 21 and Maven:
 
-```shell
+``` shell
 mvn test
 ```
 
@@ -73,7 +73,7 @@ The concurrent upload integration tests use Testcontainers to start a real Mongo
 
 Before running the suite, start Docker and confirm it is reachable:
 
-```shell
+``` shell
 docker info
 ```
 
@@ -83,7 +83,7 @@ When Docker is unavailable, `mvn test` and `mvn verify` fail instead of reportin
 
 The normal Maven suite excludes the explicit 2 GiB test. Run that test only when Docker is running and enough disk space is available:
 
-```shell
+``` shell
 mvn verify -Plarge-file-tests
 ```
 
@@ -97,7 +97,7 @@ The CI workflow validates the image build but does not publish it to a container
 
 The 2 GiB test is intentionally not executed on every push or pull request because it temporarily consumes several GiB and can make routine CI runs slow or capacity-dependent. Run it manually or on a dedicated scheduled/manual workflow with Docker and sufficient disk space:
 
-```shell
+``` shell
 mvn verify -Plarge-file-tests
 ```
 
@@ -107,7 +107,7 @@ mvn verify -Plarge-file-tests
 
 Operations on a user's files require the `X-User-Id` header.
 
-The service assumes that an external component validates the user's identity. There are no user or session management endpoints.
+The service does not authenticate this header itself. It assumes a trusted upstream component validates the user's identity and supplies the corresponding user ID. There are no user or session management endpoints; sending an arbitrary `X-User-Id` directly to the API must not be treated as secure authentication.
 
 ### Endpoints
 
@@ -148,7 +148,7 @@ The file listing endpoints accept the following query parameters:
 
 The API returns `409 Conflict` when the same user attempts to upload a file with an existing filename or identical content.
 
-The service calculates a SHA-256 checksum while streaming each upload. Consequently, identical file contents are rejected even when the filenames differ.
+The service calculates a SHA-256 checksum while processing each upload. Consequently, identical file contents are rejected even when the filenames differ.
 
 MongoDB unique indexes also protect against duplicate uploads caused by concurrent requests.
 
@@ -262,6 +262,25 @@ These tests use Testcontainers, a real MongoDB instance, and concurrent HTTP req
 
 ---
 
+## Decisions and Limitations
+
+-   **Local Docker volume:** Uploaded bytes are stored outside MongoDB in a Docker volume. This keeps the application container independent from file data, but it also means that the API instance is tied to one host unless storage is shared or moved to object storage.
+-   **MongoDB for metadata:** MongoDB stores ownership, visibility, tags, checksums, filenames, and download tokens. SHA-256 checksums and unique indexes enforce duplicate rules at the service and database levels.
+-   **Streaming writes:** File content is processed without loading the complete file into application memory. The implementation writes to a temporary `.part` file and calculates the hash during processing; multipart handling and staging may still require additional disk space and can involve more than one write pass.
+-   **Content type validation:** Explicit `contentType` values are parsed and rejected when invalid. When the value is omitted, Tika combines filename and content detection, with a preference for specific types when the content detector returns a generic value.
+-   **BlobStorage abstraction:** Physical file operations are isolated behind `BlobStorage`, with a local filesystem implementation for this project. The abstraction makes an object-storage implementation possible without changing the API or metadata rules.
+-   **Stable pagination:** Listing queries include `_id` as a tie-breaker after the requested sort field. This prevents records with equal sort values from changing pages unpredictably.
+-   **Delete and download behavior:** Metadata is deleted before the physical blob is removed with `deleteIfExists`. Downloads use a filesystem resource and return `404 Not Found` when the blob is missing or unreadable. Download tokens act as bearer links, so anyone with a token can access its file; private files are not listed publicly, but token possession grants download access.
+-   **Storage limits:** The application container's root filesystem is read-only and `/tmp` is memory-capped. Docker Compose does not enforce a portable disk quota on the uploaded-file volume, so available capacity depends on the Docker host.
+-   **Testcontainers:** Integration tests require Docker to be running. The normal CI suite runs them, while the 2 GiB test uses a separate Maven profile and is intended for manual or dedicated runs.
+-   **Next storage step:** The next production-oriented step would be object storage such as S3 or MinIO. MongoDB would remain responsible for metadata, while `BlobStorage` would provide the object-store implementation and lifecycle operations.
+
+### Storage Alternatives
+
+-   **Local Docker volume:** It is the simplest option for this exercise and keeps the binary content outside MongoDB. It is also the least portable option because application instances are tied to a host and its shared storage.
+-   **MinIO or S3:** It would be the preferred next step for production because it separates application instances from physical file storage and scales independently. It also introduces object lifecycle, replication, and multipart-upload concerns that should be handled explicitly.
+-   **GridFS:** It is another possible MongoDB-native option, but it makes the database responsible for both metadata and large binary chunks. That may simplify infrastructure while making backups and database growth more expensive to manage.
+
 ## Project Reflections
 
 ### 1. What did you find most interesting?
@@ -274,11 +293,11 @@ The 200 MB application disk limit and the 2 GB upload requirement initially felt
 
 ### 3. What would you do better if you had more time?
 
-I would spend less time expanding the API and more time strengthening its boundaries: validate actual ownership through authentication instead of trusting `X-User-Id`, verify conflicting file metadata, and confirm that each download token exists and points to a readable file before starting the stream. I would also test recovery when MongoDB or the local volume fails after a partial operation, and add load tests around large uploads and concurrent downloads to measure behavior rather than only checking that the happy path works.
+I would spend less time expanding the API and more time strengthening its boundaries: enforce authentication and ownership through a trusted upstream component instead of relying on an unvalidated `X-User-Id`, verify conflicting file metadata, and confirm that each download token exists and points to a readable file before starting the stream. I would also make the bearer-link behavior explicit in the API contract, add Range downloads, orphan cleanup for temporary and unregistered blobs, and recovery tests for failures between the filesystem and MongoDB. Finally, I would reduce the upload path to one write and hash pass rather than staging multipart data more than once.
 
 ### 4. How would you prepare the app for bigger loads and more data?
 
-I would keep the API stateless and let each instance read file metadata from MongoDB while serving content from shared object storage. A load balancer could distribute requests, and expensive operations such as virus scanning or checksum reconciliation could move to a queue. MongoDB indexes and pagination would need to be reviewed under realistic data, with load tests deciding which limits or caching rules are actually necessary.
+I would keep the API stateless and let each instance read file metadata from MongoDB while serving content from shared object storage. The current `BlobStorage` abstraction would allow this to be implemented without coupling object operations to the controller or service. A load balancer could distribute requests, and expensive operations such as virus scanning or checksum reconciliation could move to a queue. MongoDB indexes and pagination would need to be reviewed under realistic data, with load tests deciding which limits or caching rules are actually necessary.
 
 ### 5. How would you monitor application health and usage stats?
 
@@ -290,7 +309,7 @@ My first instinct would be to avoid copying the bytes at all. A copy could creat
 
 ### 7. How could persistence for file storage be improved?
 
-The local Docker volume is convenient for this exercise, but I would not want it to be the final source of truth. The next step would be object storage with replication and lifecycle policies, plus metadata backups for MongoDB. I would also verify checksums after replication and run restore drills, because backups that are never tested do not provide much confidence.
+The local Docker volume is convenient for this exercise, but I would not want it to be the final source of truth. The `BlobStorage` abstraction already gives the project a practical migration path, so the next step would be to implement MinIO or S3 with replication and lifecycle policies. GridFS would be a simpler infrastructure alternative, but I would prefer object storage because MongoDB should remain focused on metadata rather than large binary chunks. I would also verify checksums after replication and run restore drills, because backups that are never tested do not provide much confidence.
 
 ### 8. How could file versioning be implemented?
 
