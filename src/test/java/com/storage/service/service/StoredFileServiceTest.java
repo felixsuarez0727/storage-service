@@ -102,4 +102,17 @@ class StoredFileServiceTest {
         assertEquals("Invalid contentType", badRequest.getMessage());
         verify(repository, never()).save(any(StoredFile.class));
     }
+
+    @Test
+    void detectsJsonContentTypeUsingFilename() throws Exception {
+        when(repository.save(any(StoredFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        byte[] json = "{\"name\":\"Ada\"}".getBytes();
+
+        service.upload("user-1", "data.json", Visibility.PRIVATE, List.of(), null,
+                new ByteArrayInputStream(json));
+
+        org.mockito.ArgumentCaptor<StoredFile> captor = org.mockito.ArgumentCaptor.forClass(StoredFile.class);
+        verify(repository).save(captor.capture());
+        assertEquals("application/json", captor.getValue().getContentType());
+    }
 }

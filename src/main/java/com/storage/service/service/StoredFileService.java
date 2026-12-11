@@ -86,8 +86,14 @@ public class StoredFileService {
                 throw duplicateFile();
             }
 
-            String contentType = normalizedContentType == null
-                    ? tika.detect(temporaryFile) : normalizedContentType;
+            String contentType;
+            if (normalizedContentType == null) {
+                try (InputStream detectedInput = Files.newInputStream(temporaryFile)) {
+                    contentType = detectContentType(detectedInput, filename);
+                }
+            } else {
+                contentType = normalizedContentType;
+            }
             StoredFile storedFile = new StoredFile(fileId, owner, filename, contentType,
                     visibility, normalizedTags, Instant.now(), size, checksum, UUID.randomUUID().toString());
             moveIntoPlace(temporaryFile, destination);
@@ -221,6 +227,17 @@ public class StoredFileService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Tags cannot be blank");
         }
         return tag.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String detectContentType(InputStream input, String filename) throws IOException {
+        String detectedByContent = tika.detect(input, filename);
+        String detectedByName = tika.detect(filename);
+        if ((detectedByContent.equals("text/plain") || detectedByContent.equals("application/octet-stream"))
+                && !detectedByName.equals("text/plain")
+                && !detectedByName.equals("application/octet-stream")) {
+            return detectedByName;
+        }
+        return detectedByContent;
     }
 
     public static String normalizeProvidedContentType(String contentType) {

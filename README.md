@@ -226,6 +226,7 @@ The test suite covers controller behavior, service logic, duplicate detection, c
 - `preventsDeletingAnotherUsersFile`: Confirms a user cannot delete a file owned by someone else.
 - `mapsConcurrentUniqueIndexConflictToConflictResponse`: Confirms a MongoDB duplicate-key error is reported as `409 Conflict`.
 - `rejectsInvalidProvidedContentType`: Confirms an invalid supplied media type is rejected before a file is stored.
+- `detectsJsonContentTypeUsingFilename`: Confirms automatic detection uses the original filename to identify JSON content.
 
 ### Large File Integration Test
 
