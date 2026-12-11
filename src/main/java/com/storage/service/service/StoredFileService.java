@@ -33,6 +33,7 @@ import com.storage.service.repository.StoredFileRepository;
 import com.storage.service.storage.BlobStorage;
 import com.storage.service.storage.LocalBlobStorage;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 
 @Service
@@ -49,6 +50,7 @@ public class StoredFileService {
         this(repository, mongoTemplate, new LocalBlobStorage(storageDirectory));
     }
 
+    @Autowired
     public StoredFileService(StoredFileRepository repository, MongoTemplate mongoTemplate,
                              BlobStorage blobStorage) {
         this.repository = repository;
