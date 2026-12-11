@@ -213,6 +213,9 @@ The test suite covers controller behavior, service logic, duplicate detection, c
 
 - `listsPublicFilesWithPaging`: Confirms the public-files endpoint returns a paginated response.
 - `requiresUserIdForUserFileList`: Confirms listing a user's files without `X-User-Id` returns `400 Bad Request`.
+- `requiresFilePartOnUpload`: Confirms multipart uploads without `file` return a unified `400 Bad Request`.
+- `rejectsUnreadableRenameBody`: Confirms malformed JSON returns `400 Bad Request`.
+- `hidesUnexpectedExceptionDetails`: Confirms unexpected exceptions return `500 Internal Server Error` without exposing internal details.
 - `uploadsFileAndReturnsDownloadLink`: Confirms a multipart upload returns `201 Created` and includes the relative download link.
 - `rejectsInvalidContentType`: Confirms an invalid upload `contentType` returns `400 Bad Request` and is not passed to the service.
 - `renamesOwnedFile`: Confirms a file can be renamed through the controller.

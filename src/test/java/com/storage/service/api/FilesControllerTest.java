@@ -55,7 +55,43 @@ class FilesControllerTest {
     @Test
     void requiresUserIdForUserFileList() throws Exception {
         mockMvc.perform(get("/api/files"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Required header is missing: X-User-Id"));
+    }
+
+    @Test
+    void requiresFilePartOnUpload() throws Exception {
+        mockMvc.perform(multipart("/api/files")
+                        .header("X-User-Id", "user-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Required multipart part is missing: file"));
+    }
+
+    @Test
+    void rejectsUnreadableRenameBody() throws Exception {
+        mockMvc.perform(patch("/api/files/file-1/filename")
+                        .header("X-User-Id", "user-1")
+                        .contentType("application/json")
+                        .content("{invalid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Request body is missing or invalid"));
+    }
+
+    @Test
+    void hidesUnexpectedExceptionDetails() throws Exception {
+        doThrow(new IllegalStateException("sensitive internal detail"))
+                .when(service).rename("user-1", "file-1", "renamed.txt");
+
+        mockMvc.perform(patch("/api/files/file-1/filename")
+                        .header("X-User-Id", "user-1")
+                        .contentType("application/json")
+                        .content("{\"filename\":\"renamed.txt\"}"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.message").value("Internal server error"));
     }
 
     @Test
