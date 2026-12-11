@@ -49,7 +49,7 @@ MongoDB data and uploaded files persist in Docker volumes.
 
 #### Container storage configuration
 
-The API image is approximately 104 MB, and its container root filesystem is read-only. Its temporary `/tmp` filesystem is capped at 200 MiB in memory.
+The API image is approximately 352 MB in the local Docker build, and its container root filesystem is read-only. Its temporary `/tmp` filesystem is capped at 200 MiB in memory. The 352 MB value is the local image size reported by `docker images`; registry-compressed size may differ.
 
 Docker Desktop's `overlayfs` driver does not enforce a portable per-container disk quota. Therefore, this configuration prevents writes to the application container's root filesystem rather than claiming a 200 MB disk quota.
 
