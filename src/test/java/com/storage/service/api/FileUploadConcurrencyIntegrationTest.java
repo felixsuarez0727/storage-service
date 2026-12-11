@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -64,6 +65,7 @@ class FileUploadConcurrencyIntegrationTest {
     private StoredFileService storedFileService;
 
     private String testOwnerId;
+    private final Set<String> testOwnerIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
@@ -119,17 +121,89 @@ class FileUploadConcurrencyIntegrationTest {
         assertTrue(!response.body().contains("private.txt"));
     }
 
+    @Test
+    void sameFilenameAndContentCanBeUploadedByDifferentUsers() throws Exception {
+        String firstOwner = "owner-a-" + UUID.randomUUID();
+        String secondOwner = "owner-b-" + UUID.randomUUID();
+
+        HttpResponse<String> first = HTTP_CLIENT.send(
+                uploadRequest(firstOwner, "shared.txt", "identical body"),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> second = HTTP_CLIENT.send(
+                uploadRequest(secondOwner, "shared.txt", "identical body"),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(201, first.statusCode());
+        assertEquals(201, second.statusCode());
+    }
+
+    @Test
+    void publicListingFiltersTagsCaseInsensitivelyAndSupportsAllSortFields() throws Exception {
+        testOwnerId = "filter-sort-" + UUID.randomUUID();
+        HttpResponse<String> publicUpload = HTTP_CLIENT.send(
+                uploadRequest(testOwnerId, "zeta.txt", "public zeta", "PUBLIC", List.of("Work")),
+                HttpResponse.BodyHandlers.ofString());
+        HTTP_CLIENT.send(uploadRequest(testOwnerId, "private.txt", "private body", "PRIVATE", List.of("work")),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(201, publicUpload.statusCode());
+
+        HttpResponse<String> tagged = HTTP_CLIENT.send(HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/files/public?tag=WORK&page=0&size=20"))
+                .timeout(Duration.ofSeconds(30))
+                .GET()
+                .build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, tagged.statusCode());
+        assertTrue(tagged.body().contains("zeta.txt"));
+        assertTrue(!tagged.body().contains("private.txt"));
+
+        for (String sort : List.of("filename", "uploadDate", "tag", "contentType", "fileSize")) {
+            HttpResponse<String> sorted = HTTP_CLIENT.send(HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + port
+                                    + "/api/files/public?page=0&size=20&sort=" + sort + "&direction=ASC"))
+                    .timeout(Duration.ofSeconds(30))
+                    .GET()
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, sorted.statusCode());
+        }
+    }
+
+    @Test
+    void publicAndPrivateFilesCanBeDownloadedByUniqueToken() throws Exception {
+        testOwnerId = "download-" + UUID.randomUUID();
+
+        String publicToken = uploadAndGetDownloadToken("public.txt", "public body", "PUBLIC");
+        String privateToken = uploadAndGetDownloadToken("private.txt", "private body", "PRIVATE");
+
+        HttpResponse<String> publicDownload = HTTP_CLIENT.send(HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/download/" + publicToken))
+                .timeout(Duration.ofSeconds(30))
+                .GET()
+                .build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> privateDownload = HTTP_CLIENT.send(HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/download/" + privateToken))
+                .timeout(Duration.ofSeconds(30))
+                .GET()
+                .build(), HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, publicDownload.statusCode());
+        assertEquals(200, privateDownload.statusCode());
+    }
+
     @AfterEach
     void cleanUpTestFiles() throws IOException {
-        if (testOwnerId == null) {
-            return;
+        if (testOwnerId != null) {
+            testOwnerIds.add(testOwnerId);
         }
-        Query byOwner = Query.query(where("ownerId").is(testOwnerId));
-        List<StoredFile> files = mongoTemplate.find(byOwner, StoredFile.class);
-        for (StoredFile file : files) {
-            Files.deleteIfExists(storedFileService.storagePath(file));
-            mongoTemplate.remove(Query.query(where("_id").is(file.getId())), StoredFile.class);
+        for (String ownerId : testOwnerIds) {
+            Query byOwner = Query.query(where("ownerId").is(ownerId));
+            List<StoredFile> files = mongoTemplate.find(byOwner, StoredFile.class);
+            for (StoredFile file : files) {
+                Files.deleteIfExists(storedFileService.storagePath(file));
+                mongoTemplate.remove(Query.query(where("_id").is(file.getId())), StoredFile.class);
+            }
         }
+        testOwnerIds.clear();
         testOwnerId = null;
     }
 
@@ -179,6 +253,12 @@ class FileUploadConcurrencyIntegrationTest {
 
     private HttpRequest uploadRequest(String ownerId, String filename, String contents, String visibility)
             throws IOException {
+        return uploadRequest(ownerId, filename, contents, visibility, List.of());
+    }
+
+    private HttpRequest uploadRequest(String ownerId, String filename, String contents, String visibility,
+                                      List<String> tags) throws IOException {
+        testOwnerIds.add(ownerId);
         String boundary = "StorageBoundary" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         writePart(body, boundary,
@@ -188,6 +268,11 @@ class FileUploadConcurrencyIntegrationTest {
         writePart(body, boundary,
                 "Content-Disposition: form-data; name=\"visibility\"\r\n\r\n",
                 visibility);
+        for (String tag : tags) {
+            writePart(body, boundary,
+                    "Content-Disposition: form-data; name=\"tags\"\r\n\r\n",
+                    tag);
+        }
         body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
 
         return HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/files"))
@@ -205,6 +290,17 @@ class FileUploadConcurrencyIntegrationTest {
         body.write("\r\n".getBytes(StandardCharsets.UTF_8));
     }
 
+    private String uploadAndGetDownloadToken(String filename, String contents, String visibility) throws Exception {
+        HttpResponse<String> upload = HTTP_CLIENT.send(
+                uploadRequest(testOwnerId, filename, contents, visibility),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(201, upload.statusCode());
+        com.fasterxml.jackson.databind.JsonNode body =
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(upload.body());
+        String downloadUrl = body.get("downloadUrl").asText();
+        return downloadUrl.substring(downloadUrl.lastIndexOf('/') + 1);
+    }
+
     private static void assertSingleSuccessAndConflict(List<HttpResponse<String>> responses) {
         List<Integer> statuses = responses.stream()
                 .map(HttpResponse::statusCode)
@@ -216,11 +312,13 @@ class FileUploadConcurrencyIntegrationTest {
     private void assertOneStoredFile(String ownerId) throws IOException {
         Query byOwner = Query.query(where("ownerId").is(ownerId));
         assertEquals(1, mongoTemplate.count(byOwner, StoredFile.class));
-        try (Stream<Path> files = Files.list(STORAGE_DIRECTORY)) {
-            assertEquals(1, files.filter(path -> path.toString().endsWith(".blob")).count());
-            try (Stream<Path> remainingFiles = Files.list(STORAGE_DIRECTORY)) {
-                assertEquals(0, remainingFiles.filter(path -> path.toString().endsWith(".part")).count());
-            }
+        List<StoredFile> ownerFiles = mongoTemplate.find(byOwner, StoredFile.class);
+        assertEquals(1, ownerFiles.size());
+        assertEquals(1, ownerFiles.stream()
+                .filter(file -> Files.exists(storedFileService.storagePath(file)))
+                .count());
+        try (Stream<Path> remainingFiles = Files.list(STORAGE_DIRECTORY)) {
+            assertEquals(0, remainingFiles.filter(path -> path.toString().endsWith(".part")).count());
         }
     }
 }

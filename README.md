@@ -219,6 +219,9 @@ The test suite covers controller behavior, service logic, duplicate detection, c
 - `uploadsFileAndReturnsDownloadLink`: Confirms a multipart upload returns `201 Created` and includes the relative download link.
 - `rejectsInvalidContentType`: Confirms an invalid upload `contentType` returns `400 Bad Request` and is not passed to the service.
 - `renamesOwnedFile`: Confirms a file can be renamed through the controller.
+- `rejectsRenameByForeignOwner`: Confirms a rename by a non-owner returns `403 Forbidden`.
+- `rejectsDuplicateRename`: Confirms a duplicate filename rename returns `409 Conflict`.
+- `renameCanSucceedConflictOrBeForbidden`: Covers service-level rename success, duplicate conflict, and ownership denial.
 - `deletesOwnedFileAndRejectsForeignFile`: Confirms owned-file deletion returns `204 No Content` and foreign deletion returns `403 Forbidden`.
 - `downloadsFileWithItsOriginalFilename`: Confirms the download response contains the file bytes, media type, and original filename.
 - `returnsNotFoundWhenStoredBlobDoesNotExist`: Confirms a missing physical blob is reported as `404 Not Found`.
@@ -251,6 +254,9 @@ These tests use Testcontainers, a real MongoDB instance, and concurrent HTTP req
 - `concurrentUploadsWithSameFilenameOnlyPersistOneFile`: Confirms same-name concurrent requests produce one `201 Created`, one `409 Conflict`, and one stored file.
 - `concurrentUploadsWithSameContentOnlyPersistOneFile`: Confirms same-content concurrent requests produce one `201 Created`, one `409 Conflict`, and one stored file.
 - `publicListingDoesNotIncludePrivateFiles`: Confirms MongoDB-backed public listing returns the public file and excludes the private file for the same owner.
+- `sameFilenameAndContentCanBeUploadedByDifferentUsers`: Confirms duplicate rules are isolated per owner.
+- `publicListingFiltersTagsCaseInsensitivelyAndSupportsAllSortFields`: Confirms tag filtering and the five supported sort fields.
+- `publicAndPrivateFilesCanBeDownloadedByUniqueToken`: Confirms public and private files are downloadable through their unique tokens.
 
 ---
 

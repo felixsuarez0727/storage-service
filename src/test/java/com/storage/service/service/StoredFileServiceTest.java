@@ -21,6 +21,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 
 import com.storage.service.model.StoredFile;
 import com.storage.service.model.Visibility;
+import com.storage.service.api.FileResponse;
 import com.storage.service.repository.StoredFileRepository;
 
 class StoredFileServiceTest {
@@ -67,6 +68,26 @@ class StoredFileServiceTest {
                         new ByteArrayInputStream("duplicate".getBytes())));
         assertEquals(HttpStatus.CONFLICT, duplicateContent.getStatus());
         verify(repository, never()).save(any(StoredFile.class));
+    }
+
+    @Test
+    void renameCanSucceedConflictOrBeForbidden() {
+        StoredFile owned = new StoredFile("file-id", "owner", "old.txt", "text/plain", Visibility.PRIVATE,
+                List.of(), java.time.Instant.now(), 4, "hash", "token");
+        when(repository.findById("file-id")).thenReturn(Optional.of(owned));
+        when(repository.save(any(StoredFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        FileResponse renamed = service.rename("owner", "file-id", "new.txt");
+        assertEquals("new.txt", renamed.filename());
+
+        when(repository.existsByOwnerIdAndFilename("owner", "existing.txt")).thenReturn(true);
+        ApiException conflict = assertThrows(ApiException.class,
+                () -> service.rename("owner", "file-id", "existing.txt"));
+        assertEquals(HttpStatus.CONFLICT, conflict.getStatus());
+
+        ApiException forbidden = assertThrows(ApiException.class,
+                () -> service.rename("intruder", "file-id", "new.txt"));
+        assertEquals(HttpStatus.FORBIDDEN, forbidden.getStatus());
     }
 
     @Test

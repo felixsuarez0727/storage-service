@@ -139,6 +139,34 @@ class FilesControllerTest {
     }
 
     @Test
+    void rejectsRenameByForeignOwner() throws Exception {
+        doThrow(new ApiException(org.springframework.http.HttpStatus.FORBIDDEN,
+                        "You can only manage your own files"))
+                .when(service).rename("intruder", "file-1", "renamed.txt");
+
+        mockMvc.perform(patch("/api/files/file-1/filename")
+                        .header("X-User-Id", "intruder")
+                        .contentType("application/json")
+                        .content("{\"filename\":\"renamed.txt\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void rejectsDuplicateRename() throws Exception {
+        doThrow(new ApiException(org.springframework.http.HttpStatus.CONFLICT,
+                        "A file with this name or content already exists for this user"))
+                .when(service).rename("user-1", "file-1", "existing.txt");
+
+        mockMvc.perform(patch("/api/files/file-1/filename")
+                        .header("X-User-Id", "user-1")
+                        .contentType("application/json")
+                        .content("{\"filename\":\"existing.txt\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
     void deletesOwnedFileAndRejectsForeignFile() throws Exception {
         mockMvc.perform(delete("/api/files/file-1")
                         .header("X-User-Id", "user-1"))
