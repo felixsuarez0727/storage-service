@@ -171,7 +171,8 @@ public class StoredFileService {
         }
         Query query = new Query(criteria);
         long total = mongoTemplate.count(query, StoredFile.class);
-        PageRequest pageRequest = PageRequest.of(page, size, Sort.by(sortDirection, sortField));
+        PageRequest pageRequest = PageRequest.of(page, size,
+                Sort.by(Sort.Order.by(sortField).with(sortDirection), Sort.Order.by("_id").with(sortDirection)));
         List<FileResponse> files = mongoTemplate.find(query.with(pageRequest), StoredFile.class).stream()
                 .map(FileResponse::from)
                 .toList();

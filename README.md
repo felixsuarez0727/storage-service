@@ -235,6 +235,7 @@ The test suite covers controller behavior, service logic, duplicate detection, c
 - `mapsConcurrentUniqueIndexConflictToConflictResponse`: Confirms a MongoDB duplicate-key error is reported as `409 Conflict`.
 - `rejectsInvalidProvidedContentType`: Confirms an invalid supplied media type is rejected before a file is stored.
 - `detectsJsonContentTypeUsingFilename`: Confirms automatic detection uses the original filename to identify JSON content.
+- `listingSortUsesIdAsStableTieBreaker`: Confirms every listing sort includes `_id` with the same direction for stable pagination.
 
 ### Large File Integration Test
 

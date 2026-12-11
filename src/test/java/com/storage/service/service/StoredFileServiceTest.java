@@ -18,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
 
 import com.storage.service.model.StoredFile;
 import com.storage.service.model.Visibility;
@@ -30,11 +31,13 @@ class StoredFileServiceTest {
 
     private StoredFileRepository repository;
     private StoredFileService service;
+    private MongoTemplate mongoTemplate;
 
     @BeforeEach
     void setUp() {
         repository = org.mockito.Mockito.mock(StoredFileRepository.class);
-        service = new StoredFileService(repository, org.mockito.Mockito.mock(MongoTemplate.class), storage.toString());
+        mongoTemplate = org.mockito.Mockito.mock(MongoTemplate.class);
+        service = new StoredFileService(repository, mongoTemplate, storage.toString());
     }
 
     @Test
@@ -149,5 +152,22 @@ class StoredFileServiceTest {
         org.mockito.ArgumentCaptor<StoredFile> captor = org.mockito.ArgumentCaptor.forClass(StoredFile.class);
         verify(repository).save(captor.capture());
         assertEquals("application/json", captor.getValue().getContentType());
+    }
+
+    @Test
+    void listingSortUsesIdAsStableTieBreaker() {
+        org.mockito.Mockito.when(mongoTemplate.count(any(Query.class), org.mockito.ArgumentMatchers.eq(StoredFile.class)))
+                .thenReturn(0L);
+        org.mockito.Mockito.when(mongoTemplate.find(any(Query.class), org.mockito.ArgumentMatchers.eq(StoredFile.class)))
+                .thenReturn(List.of());
+
+        service.listPublic(null, 0, 20, "filename", "ASC");
+
+        org.mockito.ArgumentCaptor<Query> queryCaptor = org.mockito.ArgumentCaptor.forClass(Query.class);
+        verify(mongoTemplate).find(queryCaptor.capture(),
+                org.mockito.ArgumentMatchers.eq(StoredFile.class));
+        org.bson.Document sort = queryCaptor.getValue().getSortObject();
+        assertEquals(1, sort.getInteger("filename"));
+        assertEquals(1, sort.getInteger("_id"));
     }
 }
