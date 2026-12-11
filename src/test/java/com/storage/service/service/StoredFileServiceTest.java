@@ -22,7 +22,6 @@ import org.springframework.data.mongodb.core.query.Query;
 
 import com.storage.service.model.StoredFile;
 import com.storage.service.model.Visibility;
-import com.storage.service.api.FileResponse;
 import com.storage.service.repository.StoredFileRepository;
 
 class StoredFileServiceTest {
@@ -52,7 +51,9 @@ class StoredFileServiceTest {
         StoredFile saved = captor.getValue();
         assertEquals(List.of("tag", "notes"), saved.getTags());
         assertEquals(8, saved.getSize());
-        assertEquals("/api/download/" + saved.getDownloadToken(), result.downloadUrl());
+        assertEquals(saved.getId(), result.getId());
+        assertEquals("/api/download/" + saved.getDownloadToken(),
+                "/api/download/" + result.getDownloadToken());
         org.junit.jupiter.api.Assertions.assertTrue(java.nio.file.Files.exists(storage.resolve(saved.getId() + ".blob")));
     }
 
@@ -80,8 +81,8 @@ class StoredFileServiceTest {
         when(repository.findById("file-id")).thenReturn(Optional.of(owned));
         when(repository.save(any(StoredFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        FileResponse renamed = service.rename("owner", "file-id", "new.txt");
-        assertEquals("new.txt", renamed.filename());
+        StoredFile renamed = service.rename("owner", "file-id", "new.txt");
+        assertEquals("new.txt", renamed.getFilename());
 
         when(repository.existsByOwnerIdAndFilename("owner", "existing.txt")).thenReturn(true);
         ApiException conflict = assertThrows(ApiException.class,

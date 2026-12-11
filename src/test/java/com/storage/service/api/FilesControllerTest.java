@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.storage.service.model.StoredFile;
+import com.storage.service.model.StoredFilePage;
 import com.storage.service.model.Visibility;
 import com.storage.service.service.ApiException;
 import com.storage.service.service.StoredFileService;
@@ -43,7 +44,7 @@ class FilesControllerTest {
     @Test
     void listsPublicFilesWithPaging() throws Exception {
         when(service.listPublic(isNull(), eq(0), eq(20), eq("uploadDate"), eq("DESC")))
-                .thenReturn(new FilePageResponse(List.of(), 0, 20, 0, 0));
+                .thenReturn(new StoredFilePage(List.of(), 0, 20, 0, 0));
 
         mockMvc.perform(get("/api/files/public"))
                 .andExpect(status().isOk())
@@ -98,8 +99,8 @@ class FilesControllerTest {
     void uploadsFileAndReturnsDownloadLink() throws Exception {
         when(service.upload(eq("user-1"), eq("note.txt"), eq(Visibility.PUBLIC), isNull(), isNull(),
                 any(InputStream.class)))
-                .thenReturn(new FileResponse("id-1", "note.txt", "text/plain", Visibility.PUBLIC, List.of(),
-                        java.time.Instant.parse("2026-01-01T00:00:00Z"), 4, "/api/download/secret-token"));
+                .thenReturn(new StoredFile("id-1", "user-1", "note.txt", "text/plain", Visibility.PUBLIC,
+                        List.of(), java.time.Instant.parse("2026-01-01T00:00:00Z"), 4, "hash", "secret-token"));
 
         mockMvc.perform(multipart("/api/files")
                         .file(new MockMultipartFile("file", "note.txt", "text/plain", "test".getBytes()))
@@ -126,9 +127,8 @@ class FilesControllerTest {
     @Test
     void renamesOwnedFile() throws Exception {
         when(service.rename("user-1", "file-1", "renamed.txt"))
-                .thenReturn(new FileResponse("file-1", "renamed.txt", "text/plain", Visibility.PRIVATE,
-                        List.of(), java.time.Instant.parse("2026-01-01T00:00:00Z"), 4,
-                        "/api/download/secret-token"));
+                .thenReturn(new StoredFile("file-1", "user-1", "renamed.txt", "text/plain", Visibility.PRIVATE,
+                        List.of(), java.time.Instant.parse("2026-01-01T00:00:00Z"), 4, "hash", "secret-token"));
 
         mockMvc.perform(patch("/api/files/file-1/filename")
                         .header("X-User-Id", "user-1")
@@ -189,7 +189,7 @@ class FilesControllerTest {
         Path storedFile = tempDirectory.resolve("file-1.blob");
         Files.writeString(storedFile, "test");
         when(service.getForDownload("secret-token")).thenReturn(file);
-        when(service.storagePath(file)).thenReturn(storedFile);
+        when(service.blobResource(file)).thenReturn(new org.springframework.core.io.FileSystemResource(storedFile));
 
         mockMvc.perform(get("/api/download/secret-token"))
                 .andExpect(status().isOk())
@@ -204,7 +204,7 @@ class FilesControllerTest {
                 Visibility.PUBLIC, List.of(), java.time.Instant.now(), 4, "hash", "missing-token");
         Path missingBlob = tempDirectory.resolve("missing-file.blob");
         when(service.getForDownload("missing-token")).thenReturn(file);
-        when(service.storagePath(file)).thenReturn(missingBlob);
+        when(service.blobResource(file)).thenReturn(new org.springframework.core.io.FileSystemResource(missingBlob));
 
         mockMvc.perform(get("/api/download/missing-token"))
                 .andExpect(status().isNotFound())

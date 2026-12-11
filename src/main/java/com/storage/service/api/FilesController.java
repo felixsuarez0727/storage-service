@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets;
 
 import jakarta.validation.Valid;
 
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -23,6 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.RequestBody;
 
 import com.storage.service.model.StoredFile;
+import com.storage.service.model.StoredFilePage;
 import com.storage.service.model.Visibility;
 import com.storage.service.service.StoredFileService;
 
@@ -45,8 +46,9 @@ public class FilesController {
             @RequestParam(required = false) String contentType) throws IOException {
         String finalFilename = filename == null ? file.getOriginalFilename() : filename;
         String normalizedContentType = StoredFileService.normalizeProvidedContentType(contentType);
-        FileResponse response = service.upload(ownerId, finalFilename, visibility, tags, normalizedContentType,
+        StoredFile storedFile = service.upload(ownerId, finalFilename, visibility, tags, normalizedContentType,
                 file.getInputStream());
+        FileResponse response = FileResponse.from(storedFile);
         return ResponseEntity.created(java.net.URI.create(response.downloadUrl())).body(response);
     }
 
@@ -58,7 +60,8 @@ public class FilesController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "uploadDate") String sort,
             @RequestParam(defaultValue = "DESC") String direction) {
-        return service.listOwned(ownerId, tag, page, size, sort, direction);
+        StoredFilePage result = service.listOwned(ownerId, tag, page, size, sort, direction);
+        return toPageResponse(result);
     }
 
     @GetMapping("/files/public")
@@ -68,13 +71,14 @@ public class FilesController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "uploadDate") String sort,
             @RequestParam(defaultValue = "DESC") String direction) {
-        return service.listPublic(tag, page, size, sort, direction);
+        StoredFilePage result = service.listPublic(tag, page, size, sort, direction);
+        return toPageResponse(result);
     }
 
     @PatchMapping("/files/{fileId}/filename")
     public FileResponse rename(@RequestHeader("X-User-Id") String ownerId, @PathVariable String fileId,
                                @Valid @RequestBody FilenameRequest request) {
-        return service.rename(ownerId, fileId, request.filename());
+        return FileResponse.from(service.rename(ownerId, fileId, request.filename()));
     }
 
     @DeleteMapping("/files/{fileId}")
@@ -85,9 +89,9 @@ public class FilesController {
     }
 
     @GetMapping("/download/{token}")
-    public ResponseEntity<FileSystemResource> download(@PathVariable String token) throws IOException {
+    public ResponseEntity<Resource> download(@PathVariable String token) throws IOException {
         StoredFile file = service.getForDownload(token);
-        FileSystemResource resource = new FileSystemResource(service.storagePath(file));
+        Resource resource = service.blobResource(file);
         if (!resource.exists() || !resource.isReadable()) {
             throw new com.storage.service.service.ApiException(
                     org.springframework.http.HttpStatus.NOT_FOUND, "File not found");
@@ -104,5 +108,13 @@ public class FilesController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(file.getFilename(), StandardCharsets.UTF_8).build().toString())
                 .body(resource);
+    }
+
+    private static FilePageResponse toPageResponse(StoredFilePage page) {
+        java.util.List<FileResponse> content = page.content().stream()
+                .map(FileResponse::from)
+                .toList();
+        return new FilePageResponse(content, page.page(), page.size(),
+                page.totalElements(), page.totalPages());
     }
 }

@@ -3,10 +3,7 @@ package com.storage.service.service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -19,7 +16,6 @@ import java.util.UUID;
 import jakarta.annotation.PostConstruct;
 
 import org.apache.tika.Tika;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -30,11 +26,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 
-import com.storage.service.api.FilePageResponse;
-import com.storage.service.api.FileResponse;
 import com.storage.service.model.StoredFile;
+import com.storage.service.model.StoredFilePage;
 import com.storage.service.model.Visibility;
 import com.storage.service.repository.StoredFileRepository;
+import com.storage.service.storage.BlobStorage;
+import com.storage.service.storage.LocalBlobStorage;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 
 @Service
 public class StoredFileService {
@@ -42,23 +41,28 @@ public class StoredFileService {
 
     private final StoredFileRepository repository;
     private final MongoTemplate mongoTemplate;
-    private final Path storageDirectory;
+    private final BlobStorage blobStorage;
     private final Tika tika = new Tika();
 
     public StoredFileService(StoredFileRepository repository, MongoTemplate mongoTemplate,
                              @Value("${storage.directory:./storage-data}") String storageDirectory) {
+        this(repository, mongoTemplate, new LocalBlobStorage(storageDirectory));
+    }
+
+    public StoredFileService(StoredFileRepository repository, MongoTemplate mongoTemplate,
+                             BlobStorage blobStorage) {
         this.repository = repository;
         this.mongoTemplate = mongoTemplate;
-        this.storageDirectory = Path.of(storageDirectory).toAbsolutePath().normalize();
+        this.blobStorage = blobStorage;
     }
 
     @PostConstruct
     public void initializeStorageDirectory() throws IOException {
-        Files.createDirectories(storageDirectory);
+        blobStorage.initialize();
     }
 
-    public FileResponse upload(String ownerId, String requestedFilename, Visibility visibility, List<String> tags,
-                               String providedContentType, InputStream input) throws IOException {
+    public StoredFile upload(String ownerId, String requestedFilename, Visibility visibility, List<String> tags,
+                             String providedContentType, InputStream input) throws IOException {
         String owner = requireOwner(ownerId);
         String filename = normalizeFilename(requestedFilename);
         List<String> normalizedTags = normalizeTags(tags);
@@ -70,15 +74,15 @@ public class StoredFileService {
             throw duplicateFile();
         }
 
-        Files.createDirectories(storageDirectory);
-        Path temporaryFile = Files.createTempFile(storageDirectory, "upload-", ".part");
+        blobStorage.initialize();
+        Path temporaryFile = blobStorage.createTemporaryFile();
         String fileId = UUID.randomUUID().toString();
-        Path destination = storageDirectory.resolve(fileId + ".blob");
+        Path destination = blobStorage.resolve(fileId);
         try {
             MessageDigest digest = sha256Digest();
             long size;
             try (DigestInputStream digestInput = new DigestInputStream(input, digest);
-                 OutputStream output = Files.newOutputStream(temporaryFile)) {
+                 OutputStream output = blobStorage.openOutput(temporaryFile)) {
                 size = digestInput.transferTo(output);
             }
             String checksum = HexFormat.of().formatHex(digest.digest());
@@ -88,7 +92,7 @@ public class StoredFileService {
 
             String contentType;
             if (normalizedContentType == null) {
-                try (InputStream detectedInput = Files.newInputStream(temporaryFile)) {
+                try (InputStream detectedInput = blobStorage.openInput(temporaryFile)) {
                     contentType = detectContentType(detectedInput, filename);
                 }
             } else {
@@ -96,29 +100,29 @@ public class StoredFileService {
             }
             StoredFile storedFile = new StoredFile(fileId, owner, filename, contentType,
                     visibility, normalizedTags, Instant.now(), size, checksum, UUID.randomUUID().toString());
-            moveIntoPlace(temporaryFile, destination);
+            blobStorage.moveIntoPlace(temporaryFile, destination);
             try {
                 repository.save(storedFile);
             } catch (DuplicateKeyException exception) {
                 throw duplicateFile();
             }
-            return FileResponse.from(storedFile);
+            return storedFile;
         } catch (IOException | RuntimeException exception) {
-            Files.deleteIfExists(temporaryFile);
-            Files.deleteIfExists(destination);
+            blobStorage.deleteIfExists(temporaryFile);
+            blobStorage.deleteIfExists(destination);
             throw exception;
         }
     }
 
-    public FilePageResponse listOwned(String ownerId, String tag, int page, int size, String sort, String direction) {
+    public StoredFilePage listOwned(String ownerId, String tag, int page, int size, String sort, String direction) {
         return list(Criteria.where("ownerId").is(requireOwner(ownerId)), tag, page, size, sort, direction);
     }
 
-    public FilePageResponse listPublic(String tag, int page, int size, String sort, String direction) {
+    public StoredFilePage listPublic(String tag, int page, int size, String sort, String direction) {
         return list(Criteria.where("visibility").is(Visibility.PUBLIC), tag, page, size, sort, direction);
     }
 
-    public FileResponse rename(String ownerId, String fileId, String requestedFilename) {
+    public StoredFile rename(String ownerId, String fileId, String requestedFilename) {
         StoredFile file = getOwnedFile(ownerId, fileId);
         String filename = normalizeFilename(requestedFilename);
         if (!filename.equals(file.getFilename()) && repository.existsByOwnerIdAndFilename(file.getOwnerId(), filename)) {
@@ -130,13 +134,13 @@ public class StoredFileService {
         } catch (DuplicateKeyException exception) {
             throw duplicateFile();
         }
-        return FileResponse.from(file);
+        return file;
     }
 
     public void delete(String ownerId, String fileId) throws IOException {
         StoredFile file = getOwnedFile(ownerId, fileId);
         repository.delete(file);
-        Files.deleteIfExists(storagePath(file));
+        blobStorage.deleteIfExists(storagePath(file));
     }
 
     public StoredFile getForDownload(String token) {
@@ -145,10 +149,14 @@ public class StoredFileService {
     }
 
     public Path storagePath(StoredFile file) {
-        return storageDirectory.resolve(file.getId() + ".blob");
+        return blobStorage.resolve(file.getId());
     }
 
-    private FilePageResponse list(Criteria criteria, String tag, int page, int size, String sort, String direction) {
+    public Resource blobResource(StoredFile file) {
+        return blobStorage.asResource(storagePath(file));
+    }
+
+    private StoredFilePage list(Criteria criteria, String tag, int page, int size, String sort, String direction) {
         if (page < 0 || size < 1 || size > 100) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "page must be >= 0 and size must be between 1 and 100");
         }
@@ -173,11 +181,9 @@ public class StoredFileService {
         long total = mongoTemplate.count(query, StoredFile.class);
         PageRequest pageRequest = PageRequest.of(page, size,
                 Sort.by(Sort.Order.by(sortField).with(sortDirection), Sort.Order.by("_id").with(sortDirection)));
-        List<FileResponse> files = mongoTemplate.find(query.with(pageRequest), StoredFile.class).stream()
-                .map(FileResponse::from)
-                .toList();
+        List<StoredFile> files = mongoTemplate.find(query.with(pageRequest), StoredFile.class);
         int totalPages = (int) Math.ceil((double) total / size);
-        return new FilePageResponse(files, page, size, total, totalPages);
+        return new StoredFilePage(files, page, size, total, totalPages);
     }
 
     private StoredFile getOwnedFile(String ownerId, String fileId) {
@@ -257,14 +263,6 @@ public class StoredFileService {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is not available", exception);
-        }
-    }
-
-    private static void moveIntoPlace(Path source, Path destination) throws IOException {
-        try {
-            Files.move(source, destination, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException exception) {
-            Files.move(source, destination);
         }
     }
 

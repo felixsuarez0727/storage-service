@@ -8,6 +8,7 @@ The service separates file metadata from file contents:
 
 - **MongoDB:** Stores file metadata, ownership, visibility, tags, checksums, and download tokens.
 - **Docker volume:** Stores uploaded file contents independently of the application container.
+- **BlobStorage:** Isolates physical file operations behind an interface, with a local filesystem implementation.
 - **Streaming:** Processes file uploads without loading entire files into memory.
 - **Spring Boot:** Configured without an application-level file-size limit.
 
