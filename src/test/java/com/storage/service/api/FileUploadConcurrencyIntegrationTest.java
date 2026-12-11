@@ -94,6 +94,31 @@ class FileUploadConcurrencyIntegrationTest {
         assertOneStoredFile(testOwnerId);
     }
 
+    @Test
+    void publicListingDoesNotIncludePrivateFiles() throws Exception {
+        testOwnerId = "public-list-" + UUID.randomUUID();
+        HttpResponse<String> publicUpload = HTTP_CLIENT.send(
+                uploadRequest(testOwnerId, "public.txt", "public body", "PUBLIC"),
+                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> privateUpload = HTTP_CLIENT.send(
+                uploadRequest(testOwnerId, "private.txt", "private body", "PRIVATE"),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(201, publicUpload.statusCode());
+        assertEquals(201, privateUpload.statusCode());
+
+        HttpRequest request = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/files/public"))
+                .timeout(Duration.ofSeconds(30))
+                .GET()
+                .build();
+        HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, response.statusCode());
+        assertTrue(response.body().contains("public.txt"));
+        assertTrue(!response.body().contains("private.txt"));
+    }
+
     @AfterEach
     void cleanUpTestFiles() throws IOException {
         if (testOwnerId == null) {
@@ -149,12 +174,20 @@ class FileUploadConcurrencyIntegrationTest {
     }
 
     private HttpRequest uploadRequest(String ownerId, String filename, String contents) throws IOException {
+        return uploadRequest(ownerId, filename, contents, "PRIVATE");
+    }
+
+    private HttpRequest uploadRequest(String ownerId, String filename, String contents, String visibility)
+            throws IOException {
         String boundary = "StorageBoundary" + UUID.randomUUID().toString().replace("-", "");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         writePart(body, boundary,
                 "Content-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n"
                         + "Content-Type: text/plain\r\n\r\n",
                 contents);
+        writePart(body, boundary,
+                "Content-Disposition: form-data; name=\"visibility\"\r\n\r\n",
+                visibility);
         body.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
 
         return HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/files"))

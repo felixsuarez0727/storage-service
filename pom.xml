@@ -19,6 +19,8 @@
         <java.version>21</java.version>
         <tika.version>3.0.0</tika.version>
         <testcontainers.version>1.21.3</testcontainers.version>
+        <large.file.groups></large.file.groups>
+        <large.file.excludedGroups>large-file</large.file.excludedGroups>
     </properties>
 
     <dependencyManagement>
@@ -79,8 +81,20 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <argLine>-Dapi.version=1.44 -DDOCKER_API_VERSION=1.44</argLine>
+                    <groups>${large.file.groups}</groups>
+                    <excludedGroups>${large.file.excludedGroups}</excludedGroups>
                 </configuration>
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>large-file-tests</id>
+            <properties>
+                <large.file.groups>large-file</large.file.groups>
+                <large.file.excludedGroups></large.file.excludedGroups>
+            </properties>
+        </profile>
+    </profiles>
 </project>

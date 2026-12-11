@@ -68,13 +68,37 @@ Run the test suite locally using Java 21 and Maven:
 mvn test
 ```
 
-The concurrent upload integration tests use Testcontainers to start a real MongoDB instance, so Docker must be running.
+The concurrent upload integration tests use Testcontainers to start a real MongoDB instance. Docker must be running for `mvn test` or `mvn verify`. The suite does not skip integration tests when Docker is unavailable.
+
+Before running the suite, start Docker and confirm it is reachable:
+
+```shell
+docker info
+```
+
+On Windows, start Docker Desktop and wait until it reports that Docker Engine is running. On Linux, start the Docker daemon, for example with `sudo systemctl start docker`, and add the required permissions to your user if Docker reports a socket permission error.
+
+When Docker is unavailable, `mvn test` and `mvn verify` fail instead of reporting the MongoDB integration tests as skipped.
+
+The normal Maven suite excludes the explicit 2 GiB test. Run that test only when Docker is running and enough disk space is available:
+
+```shell
+mvn verify -Plarge-file-tests
+```
+
+This command has the same behavior on Windows and Linux. It requires Docker, at least approximately 4 GiB of temporary and uploaded-file storage, and Java 21.
 
 ### Continuous Integration
 
-GitHub Actions runs `mvn verify` and builds the Docker image on pushes and pull requests targeting `main`.
+GitHub Actions runs `mvn verify` and builds the Docker image on pushes and pull requests targeting `main`. This standard CI run includes the controller, service, concurrency, public-listing, and MongoDB integration tests, but excludes the 2 GiB test.
 
 The CI workflow validates the image build but does not publish it to a container registry.
+
+The 2 GiB test is intentionally not executed on every push or pull request because it temporarily consumes several GiB and can make routine CI runs slow or capacity-dependent. Run it manually or on a dedicated scheduled/manual workflow with Docker and sufficient disk space:
+
+```shell
+mvn verify -Plarge-file-tests
+```
 
 ## API Reference
 
@@ -191,6 +215,9 @@ The test suite covers controller behavior, service logic, duplicate detection, c
 - `requiresUserIdForUserFileList`: Confirms listing a user's files without `X-User-Id` returns `400 Bad Request`.
 - `uploadsFileAndReturnsDownloadLink`: Confirms a multipart upload returns `201 Created` and includes the relative download link.
 - `rejectsInvalidContentType`: Confirms an invalid upload `contentType` returns `400 Bad Request` and is not passed to the service.
+- `renamesOwnedFile`: Confirms a file can be renamed through the controller.
+- `deletesOwnedFileAndRejectsForeignFile`: Confirms owned-file deletion returns `204 No Content` and foreign deletion returns `403 Forbidden`.
+- `downloadsFileWithItsOriginalFilename`: Confirms the download response contains the file bytes, media type, and original filename.
 
 ### Service Tests
 
@@ -199,6 +226,12 @@ The test suite covers controller behavior, service logic, duplicate detection, c
 - `preventsDeletingAnotherUsersFile`: Confirms a user cannot delete a file owned by someone else.
 - `mapsConcurrentUniqueIndexConflictToConflictResponse`: Confirms a MongoDB duplicate-key error is reported as `409 Conflict`.
 - `rejectsInvalidProvidedContentType`: Confirms an invalid supplied media type is rejected before a file is stored.
+
+### Large File Integration Test
+
+- `LargeFileIntegrationTest.uploadsExactlyTwoGibibytes`: Tagged as `large-file`, starts MongoDB with Testcontainers, streams exactly `2147483648` bytes through the multipart API, verifies the stored size, and deletes the uploaded file.
+
+The test is excluded from the normal Maven suite because it requires Docker and temporarily uses several GiB of disk. Use `mvn verify -Plarge-file-tests` on Windows or Linux to run it.
 
 ### Concurrent Service Tests
 
@@ -211,35 +244,7 @@ These tests use Testcontainers, a real MongoDB instance, and concurrent HTTP req
 
 - `concurrentUploadsWithSameFilenameOnlyPersistOneFile`: Confirms same-name concurrent requests produce one `201 Created`, one `409 Conflict`, and one stored file.
 - `concurrentUploadsWithSameContentOnlyPersistOneFile`: Confirms same-content concurrent requests produce one `201 Created`, one `409 Conflict`, and one stored file.
-
-## Large File Upload Test
-
-The project includes a script to verify uploads of at least 2 GiB.
-
-With Docker Compose running, execute the command for your platform.
-
-Windows CMD:
-
-```cmd
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-2gb-upload.ps1
-```
-
-Linux:
-
-```bash
-bash ./scripts/test-2gb-upload.sh
-```
-
-The script:
-1. Creates a sparse 2 GiB test file locally.
-2. Uploads the file to the API.
-3. Prints the HTTP status and JSON response.
-4. Checks that the API reports exactly `2147483648` bytes.
-5. Removes the generated local file and uploaded test file from the server.
-
-**Requirements:** The Windows script requires NTFS and `fsutil.exe`. The Linux script requires Bash, `curl`, GNU Coreutils (`truncate` and `stat`), and Python 3. On Linux, set `TMPDIR` to a suitable disk-backed filesystem if the default temporary directory cannot hold a 2 GiB sparse file.
-
-During the upload, the multipart request and the service's staging file coexist in the data volume, temporarily requiring approximately 4 GiB of Docker storage. After the request completes, only the uploaded file remains until the script deletes it.
+- `publicListingDoesNotIncludePrivateFiles`: Confirms MongoDB-backed public listing returns the public file and excludes the private file for the same owner.
 
 ---
 

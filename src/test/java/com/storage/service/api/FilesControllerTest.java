@@ -2,13 +2,18 @@ package com.storage.service.api;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -17,12 +22,18 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.junit.jupiter.api.io.TempDir;
 
+import com.storage.service.model.StoredFile;
 import com.storage.service.model.Visibility;
+import com.storage.service.service.ApiException;
 import com.storage.service.service.StoredFileService;
 
 @WebMvcTest(FilesController.class)
 class FilesControllerTest {
+    @TempDir
+    Path tempDirectory;
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -74,5 +85,52 @@ class FilesControllerTest {
                 .andExpect(jsonPath("$.message").value("Invalid contentType"));
 
         verify(service, never()).upload(anyString(), any(), any(), any(), any(), any(InputStream.class));
+    }
+
+    @Test
+    void renamesOwnedFile() throws Exception {
+        when(service.rename("user-1", "file-1", "renamed.txt"))
+                .thenReturn(new FileResponse("file-1", "renamed.txt", "text/plain", Visibility.PRIVATE,
+                        List.of(), java.time.Instant.parse("2026-01-01T00:00:00Z"), 4,
+                        "/api/download/secret-token"));
+
+        mockMvc.perform(patch("/api/files/file-1/filename")
+                        .header("X-User-Id", "user-1")
+                        .contentType("application/json")
+                        .content("{\"filename\":\"renamed.txt\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.filename").value("renamed.txt"));
+    }
+
+    @Test
+    void deletesOwnedFileAndRejectsForeignFile() throws Exception {
+        mockMvc.perform(delete("/api/files/file-1")
+                        .header("X-User-Id", "user-1"))
+                .andExpect(status().isNoContent());
+        verify(service).delete("user-1", "file-1");
+
+        doThrow(new ApiException(org.springframework.http.HttpStatus.FORBIDDEN,
+                        "You can only manage your own files"))
+                .when(service).delete("intruder", "file-1");
+        mockMvc.perform(delete("/api/files/file-1")
+                        .header("X-User-Id", "intruder"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void downloadsFileWithItsOriginalFilename() throws Exception {
+        StoredFile file = new StoredFile("file-1", "user-1", "document.txt", "text/plain",
+                Visibility.PUBLIC, List.of(), java.time.Instant.now(), 4, "hash", "secret-token");
+        Path storedFile = tempDirectory.resolve("file-1.blob");
+        Files.writeString(storedFile, "test");
+        when(service.getForDownload("secret-token")).thenReturn(file);
+        when(service.storagePath(file)).thenReturn(storedFile);
+
+        mockMvc.perform(get("/api/download/secret-token"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "text/plain"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("document.txt")))
+                .andExpect(content().string("test"));
     }
 }
